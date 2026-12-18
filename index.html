@@ -1,0 +1,1240 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>تسيير الأساتذة المتربصين - مركز التكوين عين الملح</title>
+    
+    <!-- خطوط جوجل العربية (Cairo) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        cairo: ['Cairo', 'sans-serif'],
+                    },
+                    colors: {
+                        primary: {
+                            50: '#eef2ff',
+                            100: '#e0e7ff',
+                            500: '#6366f1',
+                            600: '#4f46e5',
+                            700: '#4338ca',
+                            800: '#3730a3',
+                            900: '#312e81',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Vue.js 3 CDN -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <!-- Dexie.js (IndexedDB) CDN -->
+    <script src="https://unpkg.com/dexie/dist/dexie.js"></script>
+    <!-- SheetJS (xlsx.js) CDN -->
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+    <!-- Font Awesome للأيقونات -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+    <style>
+        body {
+            font-family: 'Cairo', sans-serif;
+            background-color: #f8fafc;
+        }
+
+        /* إخفاء شريط التمرير مع الحفاظ على الوظيفة */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* تنسيقات الطباعة الرسمية A4 عمودية (Portrait) قابلة للاحتواء */
+        @media print {
+            @page {
+                size: A4 portrait;
+                margin: 10mm 8mm;
+            }
+            body {
+                background-color: #ffffff !important;
+                color: #000000 !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+                font-size: 9.5px !important;
+                line-height: 1.3 !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .print-only {
+                display: block !important;
+            }
+            .print-table {
+                width: 100% !important;
+                table-layout: fixed !important;
+                border-collapse: collapse !important;
+                font-size: 9px !important;
+                word-wrap: break-word !important;
+            }
+            .print-table thead {
+                display: table-header-group !important;
+            }
+            .print-table th, .print-table td {
+                border: 1px solid #000000 !important;
+                padding: 3px 4px !important;
+                color: #000000 !important;
+                text-align: right;
+                vertical-align: middle !important;
+                overflow: hidden !important;
+            }
+            .print-table th {
+                background-color: #f3f4f6 !important;
+                font-weight: 700 !important;
+                font-size: 10px !important;
+                text-align: center !important;
+            }
+            .print-table tr {
+                break-inside: avoid !important;
+                page-break-inside: avoid !important;
+            }
+            .print-header {
+                margin-bottom: 10px;
+                border-bottom: 1.5px solid #000;
+                padding-bottom: 6px;
+            }
+        }
+        .print-only {
+            display: none;
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased selection:bg-primary-100 selection:text-primary-800">
+
+<div id="app" class="min-h-screen flex flex-col">
+
+    <!-- إشعارات Toast -->
+    <div class="fixed bottom-5 left-5 z-50 flex flex-col gap-2 no-print">
+        <transition-group enter-active-class="transition ease-out duration-300"
+                          enter-from-class="transform opacity-0 translate-y-4"
+                          enter-to-class="transform opacity-100 translate-y-0"
+                          leave-active-class="transition ease-in duration-200"
+                          leave-from-class="opacity-100"
+                          leave-to-class="opacity-0">
+            <div v-for="toast in toasts" :key="toast.id"
+                 class="flex items-center gap-3 px-4 py-3 rounded-xl shadow-lg border text-sm font-medium min-w-[260px]"
+                 :class="{
+                    'bg-emerald-50 border-emerald-200 text-emerald-800': toast.type === 'success',
+                    'bg-rose-50 border-rose-200 text-rose-800': toast.type === 'error',
+                    'bg-indigo-50 border-indigo-200 text-indigo-800': toast.type === 'info'
+                 }">
+                <i class="fa-solid" :class="{
+                    'fa-circle-check text-emerald-600': toast.type === 'success',
+                    'fa-circle-exclamation text-rose-600': toast.type === 'error',
+                    'fa-circle-info text-indigo-600': toast.type === 'info'
+                }"></i>
+                <span>{{ toast.message }}</span>
+            </div>
+        </transition-group>
+    </div>
+
+    <!-- الشريط العلوي (لا يظهر في الطباعة) -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 no-print shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex flex-col md:flex-row md:items-center md:justify-between py-3 gap-3">
+                <!-- الشعار والعنوان -->
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-primary-600 to-indigo-800 flex items-center justify-center text-white shadow-md">
+                        <i class="fa-solid fa-graduation-cap text-xl"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-lg font-extrabold text-slate-900 leading-tight">مركز التكوين عين الملح</h1>
+                        <p class="text-xs text-slate-500 font-medium">نظام إدارة الأساتذة المتربصين، الغيابات والطباعة الرسمية</p>
+                    </div>
+                </div>
+
+                <!-- أزرار الاستيراد والتصدير والإضافة -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <input type="file" ref="fileInput" @change="handleExcelImport" accept=".xlsx,.xls,.csv" class="hidden">
+                    <button @click="$refs.fileInput.click()"
+                            class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold transition shadow-sm">
+                        <i class="fa-solid fa-file-excel"></i>
+                        <span>استيراد Excel</span>
+                    </button>
+
+                    <button @click="exportTeachersExcel"
+                            class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-semibold transition border border-slate-200">
+                        <i class="fa-solid fa-download"></i>
+                        <span>تصدير Excel</span>
+                    </button>
+
+                    <button @click="openAddModal"
+                            class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-xs sm:text-sm font-semibold transition shadow-sm">
+                        <i class="fa-solid fa-user-plus"></i>
+                        <span>إضافة أستاذ</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- شريط التنقل بين التبويبات -->
+            <nav class="flex gap-1 overflow-x-auto no-scrollbar -mb-px">
+                <button v-for="tab in tabs" :key="tab.id"
+                        @click="activeTab = tab.id"
+                        class="flex items-center gap-2 px-4 py-2.5 text-sm font-bold border-b-2 transition whitespace-nowrap"
+                        :class="activeTab === tab.id ? 'border-primary-600 text-primary-700 bg-primary-50/50' : 'border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300'">
+                    <i :class="tab.icon"></i>
+                    <span>{{ tab.label }}</span>
+                    <span v-if="tab.badge !== undefined"
+                          class="px-2 py-0.5 text-[11px] rounded-full font-bold"
+                          :class="activeTab === tab.id ? 'bg-primary-100 text-primary-800' : 'bg-slate-100 text-slate-600'">
+                        {{ tab.badge }}
+                    </span>
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- المحتوى الرئيسي (لا يظهر أثناء الطباعة) -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 no-print">
+
+        <!-- بطاقات الإحصائيات السريعة KPI -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+            <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-xs font-semibold text-slate-500 mb-1">إجمالي الأساتذة</p>
+                    <h3 class="text-2xl font-extrabold text-slate-900">{{ teachers.length }}</h3>
+                </div>
+                <div class="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-lg">
+                    <i class="fa-solid fa-users"></i>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-xs font-semibold text-slate-500 mb-1">عدد الأفواج</p>
+                    <h3 class="text-2xl font-extrabold text-slate-900">{{ uniqueGroups.length }}</h3>
+                </div>
+                <div class="w-11 h-11 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center text-lg">
+                    <i class="fa-solid fa-layer-group"></i>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-xs font-semibold text-slate-500 mb-1">غيابات اليوم</p>
+                    <h3 class="text-2xl font-extrabold text-rose-600">{{ todayAbsencesCount }}</h3>
+                </div>
+                <div class="w-11 h-11 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center text-lg">
+                    <i class="fa-solid fa-user-xmark"></i>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-xs font-semibold text-slate-500 mb-1">المضافون / نتائج البحث</p>
+                    <h3 class="text-2xl font-extrabold text-emerald-600">{{ filteredTeachers.length }}</h3>
+                </div>
+                <div class="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-lg">
+                    <i class="fa-solid fa-filter"></i>
+                </div>
+            </div>
+        </div>
+
+        <!-- ======================= التبويب 1: قائمة الأساتذة ======================= -->
+        <div v-show="activeTab === 'list'" class="space-y-4">
+            <!-- شريط البحث والفلترة المتقدمة -->
+            <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-4">
+                <div class="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+                    <div class="relative flex-1">
+                        <i class="fa-solid fa-magnifying-glass absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                        <input v-model="filters.search" type="text"
+                               placeholder="ابحث بالاسم، اللقب، المؤسسة، المادة، أو رقم الهاتف..."
+                               class="w-full pr-10 pl-4 py-2.5 rounded-xl border border-slate-200 focus:border-primary-500 focus:ring-2 focus:ring-primary-100 outline-none text-sm transition">
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button @click="resetFilters"
+                                class="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">
+                            <i class="fa-solid fa-rotate-right"></i>
+                            <span>إعادة تعيين</span>
+                        </button>
+                        <button @click="triggerPrint('list')"
+                                class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition shadow-sm">
+                            <i class="fa-solid fa-print"></i>
+                            <span>طباعة القائمة الحالية</span>
+                        </button>
+                        <button @click="triggerPrint('sheet')"
+                                class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-900 hover:bg-indigo-800 text-white text-xs font-bold transition shadow-sm">
+                            <i class="fa-solid fa-clipboard-list"></i>
+                            <span>ورقة الحضور والغياب</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- القوائم المنسدلة للفلترة -->
+                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2.5 pt-2 border-t border-slate-100">
+                    <select v-model="filters.group" class="px-2.5 py-2 rounded-lg border border-slate-200 text-xs font-semibold bg-slate-50 focus:bg-white outline-none">
+                        <option value="">كل الأفواج</option>
+                        <option v-for="g in uniqueGroups" :key="g" :value="g">الفوج {{ g }}</option>
+                    </select>
+
+                    <select v-model="filters.level" class="px-2.5 py-2 rounded-lg border border-slate-200 text-xs font-semibold bg-slate-50 focus:bg-white outline-none">
+                        <option value="">كل الأطوار</option>
+                        <option v-for="l in uniqueLevels" :key="l" :value="l">{{ l }}</option>
+                    </select>
+
+                    <select v-model="filters.center" class="px-2.5 py-2 rounded-lg border border-slate-200 text-xs font-semibold bg-slate-50 focus:bg-white outline-none">
+                        <option value="">كل المراكز</option>
+                        <option v-for="c in uniqueCenters" :key="c" :value="c">{{ c }}</option>
+                    </select>
+
+                    <select v-model="filters.status" class="px-2.5 py-2 rounded-lg border border-slate-200 text-xs font-semibold bg-slate-50 focus:bg-white outline-none">
+                        <option value="">كل الوضعيات</option>
+                        <option v-for="s in uniqueStatuses" :key="s" :value="s">{{ s }}</option>
+                    </select>
+
+                    <select v-model="filters.gender" class="px-2.5 py-2 rounded-lg border border-slate-200 text-xs font-semibold bg-slate-50 focus:bg-white outline-none">
+                        <option value="">الجنس (الكل)</option>
+                        <option value="ذكر">ذكر</option>
+                        <option value="أنثى">أنثى</option>
+                    </select>
+
+                    <select v-model="filters.appointmentType" class="px-2.5 py-2 rounded-lg border border-slate-200 text-xs font-semibold bg-slate-50 focus:bg-white outline-none">
+                        <option value="">طريقة التعيين</option>
+                        <option v-for="a in uniqueAppointments" :key="a" :value="a">{{ a }}</option>
+                    </select>
+
+                    <select v-model="filters.municipality" class="px-2.5 py-2 rounded-lg border border-slate-200 text-xs font-semibold bg-slate-50 focus:bg-white outline-none">
+                        <option value="">كل البلديات</option>
+                        <option v-for="m in uniqueMunicipalities" :key="m" :value="m">{{ m }}</option>
+                    </select>
+                </div>
+
+                <!-- عداد النتائج -->
+                <div class="flex items-center justify-between text-xs text-slate-500 font-semibold">
+                    <span>عرض <strong class="text-primary-700">{{ filteredTeachers.length }}</strong> من أصل <strong>{{ teachers.length }}</strong> أستاذ متربص</span>
+                    <button v-if="teachers.length > 0" @click="confirmClearAll" class="text-rose-500 hover:text-rose-700 transition">
+                        <i class="fa-solid fa-trash-can ml-1"></i>تفريغ القاعدة لإعادة الاستيراد
+                    </button>
+                </div>
+            </div>
+
+            <!-- جدول الأساتذة -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-right border-collapse">
+                        <thead>
+                            <tr class="bg-slate-50 border-b border-slate-200 text-slate-600 text-xs font-bold">
+                                <th class="py-3 px-4">#</th>
+                                <th class="py-3 px-4">اللقب والاسم</th>
+                                <th class="py-3 px-4">الفوج</th>
+                                <th class="py-3 px-4">الطور</th>
+                                <th class="py-3 px-4">مادة التدريس</th>
+                                <th class="py-3 px-4">مؤسسة العمل</th>
+                                <th class="py-3 px-4">المركز</th>
+                                <th class="py-3 px-4">الوضعية</th>
+                                <th class="py-3 px-4">الهاتف</th>
+                                <th class="py-3 px-4 text-center">إجراءات</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100 text-sm">
+                            <tr v-for="(t, index) in filteredTeachers" :key="t.id" class="hover:bg-slate-50/80 transition">
+                                <td class="py-3 px-4 text-xs font-bold text-slate-400">{{ index + 1 }}</td>
+                                <td class="py-3 px-4">
+                                    <div class="font-bold text-slate-900">{{ t.lastName }} {{ t.firstName }}</div>
+                                    <div class="text-xs text-slate-400">{{ t.municipality }} • {{ t.birthDate }}</div>
+                                </td>
+                                <td class="py-3 px-4">
+                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">
+                                        فوج {{ t.group }}
+                                    </span>
+                                </td>
+                                <td class="py-3 px-4 text-xs font-semibold">{{ t.level }}</td>
+                                <td class="py-3 px-4 text-xs font-semibold text-slate-700">{{ t.subject }}</td>
+                                <td class="py-3 px-4 text-xs text-slate-600">{{ t.school }}</td>
+                                <td class="py-3 px-4 text-xs text-slate-600">{{ t.center }}</td>
+                                <td class="py-3 px-4">
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold"
+                                          :class="t.status.includes('مقبول') ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'">
+                                        {{ t.status }}
+                                    </span>
+                                </td>
+                                <td class="py-3 px-4 text-xs font-mono text-slate-600" dir="ltr">{{ t.phone }}</td>
+                                <td class="py-3 px-4">
+                                    <div class="flex items-center justify-center gap-1.5">
+                                        <button @click="openEditModal(t)" title="تعديل"
+                                                class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-primary-100 text-slate-600 hover:text-primary-700 transition flex items-center justify-center">
+                                            <i class="fa-solid fa-pen-to-square text-xs"></i>
+                                        </button>
+                                        <button @click="viewTeacherHistory(t)" title="سجل الغيابات"
+                                                class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-600 hover:text-amber-700 transition flex items-center justify-center">
+                                            <i class="fa-solid fa-clock-rotate-left text-xs"></i>
+                                        </button>
+                                        <button @click="deleteTeacher(t.id)" title="حذف"
+                                                class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-700 transition flex items-center justify-center">
+                                            <i class="fa-solid fa-trash text-xs"></i>
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                            <tr v-if="filteredTeachers.length === 0">
+                                <td colspan="10" class="py-12 text-center text-slate-400">
+                                    <i class="fa-solid fa-folder-open text-4xl mb-2 block text-slate-300"></i>
+                                    <p class="font-bold text-sm">لا توجد نتائج مطابقة للبحث الحالي</p>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- ======================= التبويب 2: تسجيل الغيابات اليومية ======================= -->
+        <div v-show="activeTab === 'attendance'" class="space-y-4">
+            <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <div class="flex flex-wrap items-center gap-3">
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-500 mb-1">تاريخ اليوم</label>
+                            <input v-model="attendanceDate" type="date"
+                                   class="px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold outline-none focus:border-primary-500">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-500 mb-1">الفترة</label>
+                            <select v-model="attendanceSession"
+                                    class="px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold bg-slate-50 outline-none">
+                                <option value="الكل">اليوم كامل</option>
+                                <option value="صباح">الفترة الصباحية</option>
+                                <option value="مساء">الفترة المسائية</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-500 mb-1">تصفية الفوج</label>
+                            <select v-model="filters.group"
+                                    class="px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold bg-slate-50 outline-none">
+                                <option value="">كل الأفواج</option>
+                                <option v-for="g in uniqueGroups" :key="g" :value="g">الفوج {{ g }}</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- ملخص الغياب لليوم المحدد -->
+                    <div class="flex flex-wrap items-center gap-2 text-xs font-bold">
+                        <span class="px-3 py-2 rounded-xl bg-slate-100 text-slate-700">الإجمالي: {{ filteredTeachers.length }}</span>
+                        <span class="px-3 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200">حاضر: {{ dailyStats.present }}</span>
+                        <span class="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200">غائب: {{ dailyStats.absent }}</span>
+                        <span class="px-3 py-2 rounded-xl bg-amber-50 text-amber-700 border border-amber-200">بعذر: {{ dailyStats.excused }}</span>
+                        <span class="px-3 py-2 rounded-xl bg-sky-50 text-sky-700 border border-sky-200">متأخر: {{ dailyStats.late }}</span>
+                        <button @click="triggerPrint('daily_absences')"
+                                class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition shadow-sm">
+                            <i class="fa-solid fa-print"></i>
+                            <span>طباعة تقرير اليوم</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- قائمة التحضير السريع -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-right border-collapse">
+                        <thead>
+                            <tr class="bg-slate-50 border-b border-slate-200 text-slate-600 text-xs font-bold">
+                                <th class="py-3 px-4 w-12">#</th>
+                                <th class="py-3 px-4">اللقب والاسم</th>
+                                <th class="py-3 px-4">الفوج / المادة</th>
+                                <th class="py-3 px-4 text-center">الحالة</th>
+                                <th class="py-3 px-4">ملاحظة / تبرير</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100 text-sm">
+                            <tr v-for="(t, index) in filteredTeachers" :key="t.id" class="hover:bg-slate-50/60 transition">
+                                <td class="py-3 px-4 text-xs font-bold text-slate-400">{{ index + 1 }}</td>
+                                <td class="py-3 px-4 font-bold text-slate-900">{{ t.lastName }} {{ t.firstName }}</td>
+                                <td class="py-3 px-4 text-xs text-slate-500">فوج {{ t.group }} • {{ t.subject }}</td>
+                                <td class="py-3 px-4">
+                                    <div class="flex items-center justify-center gap-1.5 flex-wrap">
+                                        <button @click="setAttendanceStatus(t.id, 'حاضر')"
+                                                class="px-3 py-1.5 rounded-lg text-xs font-bold transition border"
+                                                :class="getTeacherDailyStatus(t.id) === 'حاضر' ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm' : 'bg-white text-slate-600 border-slate-200 hover:bg-emerald-50'">
+                                            حاضر
+                                        </button>
+                                        <button @click="setAttendanceStatus(t.id, 'غائب')"
+                                                class="px-3 py-1.5 rounded-lg text-xs font-bold transition border"
+                                                :class="getTeacherDailyStatus(t.id) === 'غائب' ? 'bg-rose-600 text-white border-rose-600 shadow-sm' : 'bg-white text-slate-600 border-slate-200 hover:bg-rose-50'">
+                                            غائب
+                                        </button>
+                                        <button @click="setAttendanceStatus(t.id, 'غائب بعذر')"
+                                                class="px-3 py-1.5 rounded-lg text-xs font-bold transition border"
+                                                :class="getTeacherDailyStatus(t.id) === 'غائب بعذر' ? 'bg-amber-500 text-white border-amber-500 shadow-sm' : 'bg-white text-slate-600 border-slate-200 hover:bg-amber-50'">
+                                            بعذر
+                                        </button>
+                                        <button @click="setAttendanceStatus(t.id, 'متأخر')"
+                                                class="px-3 py-1.5 rounded-lg text-xs font-bold transition border"
+                                                :class="getTeacherDailyStatus(t.id) === 'متأخر' ? 'bg-sky-600 text-white border-sky-600 shadow-sm' : 'bg-white text-slate-600 border-slate-200 hover:bg-sky-50'">
+                                            متأخر
+                                        </button>
+                                    </div>
+                                </td>
+                                <td class="py-3 px-4">
+                                    <input v-if="getTeacherDailyStatus(t.id) !== 'حاضر'"
+                                           :value="getTeacherDailyNote(t.id)"
+                                           @change="e => updateAbsenceNote(t.id, e.target.value)"
+                                           type="text"
+                                           placeholder="أضف سبباً أو ملاحظة..."
+                                           class="w-full min-w-[160px] px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs outline-none focus:border-primary-500">
+                                    <span v-else class="text-xs text-slate-300">-</span>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- ======================= التبويب 3: سجل وإحصائيات الغياب ======================= -->
+        <div v-show="activeTab === 'logs'" class="space-y-4">
+            <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-3">
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 mb-1">من تاريخ</label>
+                        <input v-model="logFilters.fromDate" type="date" class="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 mb-1">إلى تاريخ</label>
+                        <input v-model="logFilters.toDate" type="date" class="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 mb-1">نوع الغياب</label>
+                        <select v-model="logFilters.type" class="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold bg-slate-50">
+                            <option value="">الكل</option>
+                            <option value="غائب">غائب</option>
+                            <option value="غائب بعذر">غائب بعذر</option>
+                            <option value="متأخر">متأخر</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button @click="exportAbsencesExcel"
+                            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition">
+                        <i class="fa-solid fa-file-excel"></i>
+                        <span>تصدير السجل</span>
+                    </button>
+                    <button @click="triggerPrint('absences')"
+                            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition">
+                        <i class="fa-solid fa-print"></i>
+                        <span>طباعة التقرير</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <table class="w-full text-right border-collapse">
+                    <thead>
+                        <tr class="bg-slate-50 border-b border-slate-200 text-slate-600 text-xs font-bold">
+                            <th class="py-3 px-4">التاريخ</th>
+                            <th class="py-3 px-4">الفترة</th>
+                            <th class="py-3 px-4">الأستاذ المتربص</th>
+                            <th class="py-3 px-4">الفوج</th>
+                            <th class="py-3 px-4">الحالة</th>
+                            <th class="py-3 px-4">الملاحظة</th>
+                            <th class="py-3 px-4 text-center">حذف</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 text-sm">
+                        <tr v-for="log in filteredAbsences" :key="log.id" class="hover:bg-slate-50 transition">
+                            <td class="py-3 px-4 font-mono text-xs font-bold">{{ log.date }}</td>
+                            <td class="py-3 px-4 text-xs">{{ log.session }}</td>
+                            <td class="py-3 px-4 font-bold text-slate-900">{{ getTeacherName(log.teacherId) }}</td>
+                            <td class="py-3 px-4 text-xs">فوج {{ getTeacherGroup(log.teacherId) }}</td>
+                            <td class="py-3 px-4">
+                                <span class="px-2.5 py-0.5 rounded-full text-xs font-bold"
+                                      :class="{
+                                        'bg-rose-50 text-rose-700': log.type === 'غائب',
+                                        'bg-amber-50 text-amber-700': log.type === 'غائب بعذر',
+                                        'bg-sky-50 text-sky-700': log.type === 'متأخر'
+                                      }">
+                                    {{ log.type }}
+                                </span>
+                            </td>
+                            <td class="py-3 px-4 text-xs text-slate-600">{{ log.note || '-' }}</td>
+                            <td class="py-3 px-4 text-center">
+                                <button @click="deleteAbsence(log.id)" class="text-rose-500 hover:text-rose-700 p-1">
+                                    <i class="fa-solid fa-trash text-xs"></i>
+                                </button>
+                            </td>
+                        </tr>
+                        <tr v-if="filteredAbsences.length === 0">
+                            <td colspan="7" class="py-12 text-center text-slate-400 font-bold text-sm">
+                                لا توجد غيابات مسجلة في هذه الفترة
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+
+    <!-- ======================= نافذة إضافة / تعديل أستاذ ======================= -->
+    <div v-if="showModal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm no-print">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+            <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+                <h3 class="font-extrabold text-slate-900 text-base">
+                    <i class="fa-solid fa-user-pen ml-2 text-primary-600"></i>
+                    {{ isEditing ? 'تعديل بيانات أستاذ متربص' : 'إضافة أستاذ متربص جديد' }}
+                </h3>
+                <button @click="showModal = false" class="text-slate-400 hover:text-slate-700 text-lg">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <form @submit.prevent="saveTeacher" class="p-6 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 text-sm">
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">اللقب *</label>
+                    <input v-model="form.lastName" required type="text" class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:border-primary-500 outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">الاسم *</label>
+                    <input v-model="form.firstName" required type="text" class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:border-primary-500 outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">تاريخ الميلاد</label>
+                    <input v-model="form.birthDate" type="text" placeholder="مثال: 1995-04-12" class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:border-primary-500 outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">بلدية الإقامة</label>
+                    <input v-model="form.municipality" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:border-primary-500 outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">الطور *</label>
+                    <select v-model="form.level" required class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white outline-none">
+                        <option value="ابتدائي">ابتدائي</option>
+                        <option value="متوسط">متوسط</option>
+                        <option value="ثانوي">ثانوي</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">مؤسسة العمل</label>
+                    <input v-model="form.school" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:border-primary-500 outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">مادة التدريس</label>
+                    <input v-model="form.subject" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:border-primary-500 outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">مركز التكوين *</label>
+                    <select v-model="form.center" required class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white outline-none">
+                        <option value="مركز عين الملح">مركز عين الملح</option>
+                        <option value="مركز بوسعادة">مركز بوسعادة</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">الفوج *</label>
+                    <select v-model="form.group" required class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white outline-none">
+                        <option value="1">1</option>
+                        <option value="2">2</option>
+                        <option value="3">3</option>
+                        <option value="4">4</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">الوضعية والقبول</label>
+                    <select v-model="form.status" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white outline-none">
+                        <option value="متربص — مقبول">متربص — مقبول</option>
+                        <option value="تكوين متخصص — مقبول">تكوين متخصص — مقبول</option>
+                        <option value="معيد">معيد</option>
+                        <option value="معيدة">معيدة</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">الشهادة</label>
+                    <input v-model="form.degree" type="text" placeholder="ليسانس / ماستر" class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:border-primary-500 outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">رقم الهاتف</label>
+                    <input v-model="form.phone" type="text" dir="ltr" class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:border-primary-500 outline-none text-right">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">الجنس</label>
+                    <select v-model="form.gender" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white outline-none">
+                        <option value="ذكر">ذكر</option>
+                        <option value="أنثى">أنثى</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">طريقة التعيين</label>
+                    <select v-model="form.appointmentType" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white outline-none">
+                        <option value="قائمة نجاح">قائمة نجاح</option>
+                        <option value="قائمة احتياط">قائمة احتياط</option>
+                    </select>
+                </div>
+
+                <div class="sm:col-span-2 md:col-span-3 flex items-center justify-end gap-2 pt-4 border-t border-slate-100">
+                    <button type="button" @click="showModal = false"
+                            class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold transition">
+                        إلغاء
+                    </button>
+                    <button type="submit"
+                            class="px-5 py-2 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-bold transition shadow-sm">
+                        <i class="fa-solid fa-floppy-disk ml-1"></i>
+                        {{ isEditing ? 'حفظ التعديلات' : 'إضافة الأستاذ' }}
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ======================= منطقة الطباعة الرسمية (A4 Portrait) ======================= -->
+    <div class="print-only">
+        <!-- الترويسة الإدارية الجزائرية الرسمية المضغوطة -->
+        <div class="print-header text-center">
+            <p class="font-bold text-xs">الجمهورية الجزائرية الديمقراطية الشعبية</p>
+            <p class="font-bold text-xs">وزارة التربية الوطنية</p>
+            <div class="flex justify-between items-center mt-1 text-[10px] font-bold px-1">
+                <span>مديرية التربية لولاية المسيلة</span>
+                <span>مركز التكوين: عين الملح</span>
+            </div>
+            <h2 class="text-sm font-extrabold mt-2 underline underline-offset-4">
+                {{ printTitle }}
+            </h2>
+            <p class="text-[10px] mt-1 font-semibold">{{ printSubtitle }}</p>
+        </div>
+
+        <!-- 1. طباعة قائمة الأساتذة الأساسية (A4 Portrait) -->
+        <table v-if="printMode === 'list'" class="print-table">
+            <thead>
+                <tr>
+                    <th style="width: 5%;">#</th>
+                    <th style="width: 22%;">اللقب والاسم</th>
+                    <th style="width: 12%;">تاريخ الميلاد</th>
+                    <th style="width: 9%;">الطور</th>
+                    <th style="width: 14%;">مادة التدريس</th>
+                    <th style="width: 23%;">مؤسسة العمل</th>
+                    <th style="width: 15%;">ملاحظة / توقيع</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr v-for="(t, i) in filteredTeachers" :key="t.id">
+                    <td style="text-align: center;">{{ i + 1 }}</td>
+                    <td style="font-weight: bold;">{{ t.lastName }} {{ t.firstName }}</td>
+                    <td style="text-align: center;">{{ t.birthDate }}</td>
+                    <td style="text-align: center;">{{ t.level }}</td>
+                    <td>{{ t.subject }}</td>
+                    <td>{{ t.school }}</td>
+                    <td></td>
+                </tr>
+            </tbody>
+        </table>
+
+        <!-- 2. طباعة ورقة الحضور والغياب اليومية للتوقيع (A4 Portrait) -->
+        <table v-if="printMode === 'sheet'" class="print-table">
+            <thead>
+                <tr>
+                    <th style="width: 6%;">#</th>
+                    <th style="width: 27%;">اللقب والاسم</th>
+                    <th style="width: 11%;">الطور</th>
+                    <th style="width: 18%;">مادة التدريس</th>
+                    <th style="width: 22%;">الحضور / التوقيع</th>
+                    <th style="width: 16%;">ملاحظات</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr v-for="(t, i) in filteredTeachers" :key="t.id" style="height: 26px;">
+                    <td style="text-align: center;">{{ i + 1 }}</td>
+                    <td style="font-weight: bold;">{{ t.lastName }} {{ t.firstName }}</td>
+                    <td style="text-align: center;">{{ t.level }}</td>
+                    <td>{{ t.subject }}</td>
+                    <td></td>
+                    <td></td>
+                </tr>
+            </tbody>
+        </table>
+
+        <!-- 3. طباعة تقرير الغيابات اليومية (A4 Portrait) -->
+        <table v-if="printMode === 'daily_absences'" class="print-table">
+            <thead>
+                <tr>
+                    <th style="width: 6%;">#</th>
+                    <th style="width: 24%;">اللقب والاسم</th>
+                    <th style="width: 16%;">مادة التدريس</th>
+                    <th style="width: 22%;">مؤسسة العمل</th>
+                    <th style="width: 13%;">الحالة</th>
+                    <th style="width: 19%;">الملاحظة</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr v-for="(log, i) in dailyAbsenceRows" :key="log.id">
+                    <td style="text-align: center;">{{ i + 1 }}</td>
+                    <td style="font-weight: bold;">{{ log.fullName }}</td>
+                    <td>{{ log.subject }}</td>
+                    <td>{{ log.school }}</td>
+                    <td style="text-align: center; font-weight: bold;">{{ log.type }}</td>
+                    <td>{{ log.note || '-' }}</td>
+                </tr>
+                <tr v-if="dailyAbsenceRows.length === 0">
+                    <td colspan="6" style="text-align: center; padding: 12px;">لا توجد غيابات أو تأخرات مسجلة لهذا اليوم</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <!-- 4. طباعة سجل الغيابات العام المفلتر (A4 Portrait) -->
+        <table v-if="printMode === 'absences'" class="print-table">
+            <thead>
+                <tr>
+                    <th style="width: 6%;">#</th>
+                    <th style="width: 13%;">التاريخ</th>
+                    <th style="width: 24%;">اللقب والاسم</th>
+                    <th style="width: 16%;">المادة</th>
+                    <th style="width: 13%;">الحالة</th>
+                    <th style="width: 28%;">الملاحظة / التبرير</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr v-for="(log, i) in filteredAbsences" :key="log.id">
+                    <td style="text-align: center;">{{ i + 1 }}</td>
+                    <td style="text-align: center;">{{ log.date }}</td>
+                    <td style="font-weight: bold;">{{ getTeacherName(log.teacherId) }}</td>
+                    <td>{{ getTeacherSubject(log.teacherId) }}</td>
+                    <td style="text-align: center; font-weight: bold;">{{ log.type }}</td>
+                    <td>{{ log.note || '-' }}</td>
+                </tr>
+                <tr v-if="filteredAbsences.length === 0">
+                    <td colspan="6" style="text-align: center; padding: 12px;">لا توجد غيابات مسجلة في هذه الفترة</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <!-- تذييل الطباعة والتوقيع -->
+        <div class="mt-6 flex justify-between text-[10px] font-bold px-4">
+            <div>حرر بعين الملح في: {{ todayFormatted }}</div>
+            <div class="text-center">
+                <p>رئيس مركز التكوين</p>
+                <p class="mt-6 text-slate-400">الإمضاء والختم</p>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<script>
+const { createApp, ref, computed, onMounted } = Vue;
+
+// تهيئة قاعدة البيانات Dexie.js
+const db = new Dexie('AinElMelhTrainingDB');
+db.version(1).stores({
+    teachers: '++id, lastName, firstName, birthDate, municipality, level, school, subject, center, status, degree, phone, gender, appointmentType, group',
+    absences: '++id, teacherId, date, session, type, note'
+});
+
+createApp({
+    setup() {
+        const teachers = ref([]);
+        const absences = ref([]);
+        const activeTab = ref('list');
+        const toasts = ref([]);
+
+        // حالة الطباعة
+        const printMode = ref('list');
+
+        // حالة النافذة المنبثقة (إضافة / تعديل)
+        const showModal = ref(false);
+        const isEditing = ref(false);
+        const form = ref(createEmptyForm());
+
+        // فلاتر البحث
+        const filters = ref({
+            search: '',
+            group: '',
+            level: '',
+            center: '',
+            status: '',
+            gender: '',
+            appointmentType: '',
+            municipality: ''
+        });
+
+        // الغيابات اليومية
+        const todayStr = new Date().toISOString().split('T')[0];
+        const attendanceDate = ref(todayStr);
+        const attendanceSession = ref('الكل');
+
+        // فلاتر سجل الغيابات
+        const logFilters = ref({
+            fromDate: '',
+            toDate: '',
+            type: ''
+        });
+
+        function createEmptyForm() {
+            return {
+                lastName: '', firstName: '', birthDate: '', municipality: 'عين الملح',
+                level: 'ابتدائي', school: '', subject: '', center: 'مركز عين الملح',
+                status: 'متربص — مقبول', degree: 'ليسانس', phone: '',
+                gender: 'ذكر', appointmentType: 'قائمة نجاح', group: '1'
+            };
+        }
+
+        function showToast(message, type = 'success') {
+            const id = Date.now() + Math.random();
+            toasts.value.push({ id, message, type });
+            setTimeout(() => {
+                toasts.value = toasts.value.filter(t => t.id !== id);
+            }, 3500);
+        }
+
+        // تحميل البيانات من Dexie
+        async function loadData() {
+            teachers.value = await db.teachers.toArray();
+            absences.value = await db.absences.toArray();
+        }
+
+        onMounted(loadData);
+
+        // القيم الفريدة للقوائم المنسدلة
+        const uniqueGroups = computed(() => [...new Set(teachers.value.map(t => String(t.group || '')).filter(Boolean))].sort());
+        const uniqueLevels = computed(() => [...new Set(teachers.value.map(t => t.level).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ar')));
+        const uniqueCenters = computed(() => [...new Set(teachers.value.map(t => t.center).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ar')));
+        const uniqueStatuses = computed(() => [...new Set(teachers.value.map(t => t.status).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ar')));
+        const uniqueAppointments = computed(() => [...new Set(teachers.value.map(t => t.appointmentType).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ar')));
+        const uniqueMunicipalities = computed(() => [...new Set(teachers.value.map(t => t.municipality).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ar')));
+
+        // التصفية الفورية للأساتذة مع الفرز الأبجدي (اللقب ثم الاسم)
+        const filteredTeachers = computed(() => {
+            const q = filters.value.search.trim().toLowerCase();
+            return teachers.value
+                .filter(t => {
+                    if (filters.value.group && String(t.group) !== String(filters.value.group)) return false;
+                    if (filters.value.level && t.level !== filters.value.level) return false;
+                    if (filters.value.center && t.center !== filters.value.center) return false;
+                    if (filters.value.status && t.status !== filters.value.status) return false;
+                    if (filters.value.gender && t.gender !== filters.value.gender) return false;
+                    if (filters.value.appointmentType && t.appointmentType !== filters.value.appointmentType) return false;
+                    if (filters.value.municipality && t.municipality !== filters.value.municipality) return false;
+                    if (q) {
+                        const haystack = `${t.lastName} ${t.firstName} ${t.school} ${t.subject} ${t.phone} ${t.municipality}`.toLowerCase();
+                        if (!haystack.includes(q)) return false;
+                    }
+                    return true;
+                })
+                .sort((a, b) => {
+                    const nameA = `${a.lastName || ''} ${a.firstName || ''}`.trim();
+                    const nameB = `${b.lastName || ''} ${b.firstName || ''}`.trim();
+                    return nameA.localeCompare(nameB, 'ar');
+                });
+        });
+
+        // التبويبات
+        const tabs = computed(() => [
+            { id: 'list', label: 'قائمة الأساتذة', icon: 'fa-solid fa-users', badge: teachers.value.length },
+            { id: 'attendance', label: 'تسجيل الغيابات اليومية', icon: 'fa-solid fa-calendar-check' },
+            { id: 'logs', label: 'سجل وإحصائيات الغياب', icon: 'fa-solid fa-chart-pie', badge: absences.value.length }
+        ]);
+
+        const todayAbsencesCount = computed(() => absences.value.filter(a => a.date === todayStr).length);
+
+        const todayFormatted = computed(() => {
+            return new Date().toLocaleDateString('ar-DZ', { year: 'numeric', month: '2-digit', day: '2-digit' });
+        });
+
+        function resetFilters() {
+            filters.value = { search: '', group: '', level: '', center: '', status: '', gender: '', appointmentType: '', municipality: '' };
+        }
+
+        // إدارة إضافة/تعديل أستاذ
+        function openAddModal() {
+            isEditing.value = false;
+            form.value = createEmptyForm();
+            showModal.value = true;
+        }
+
+        function openEditModal(teacher) {
+            isEditing.value = true;
+            form.value = { ...teacher };
+            showModal.value = true;
+        }
+
+        async function saveTeacher() {
+            try {
+                if (isEditing.value && form.value.id) {
+                    await db.teachers.update(form.value.id, { ...form.value });
+                    showToast('تم تحديث بيانات الأستاذ بنجاح');
+                } else {
+                    const data = { ...form.value };
+                    delete data.id;
+                    await db.teachers.add(data);
+                    showToast('تمت إضافة الأستاذ المتربص بنجاح');
+                }
+                showModal.value = false;
+                await loadData();
+            } catch (err) {
+                showToast('حدث خطأ أثناء الحفظ: ' + err.message, 'error');
+            }
+        }
+
+        async function deleteTeacher(id) {
+            if (!confirm('هل أنت متأكد من حذف هذا الأستاذ من قاعدة البيانات؟')) return;
+            await db.teachers.delete(id);
+            await db.absences.where('teacherId').equals(id).delete();
+            await loadData();
+            showToast('تم حذف الأستاذ بنجاح', 'info');
+        }
+
+        async function confirmClearAll() {
+            if (!confirm('سيتم مسح جميع بيانات الأساتذة الحالية لإفساح المجال لاستيراد ملف جديد. هل أنت متأكد؟')) return;
+            await db.teachers.clear();
+            await db.absences.clear();
+            await loadData();
+            showToast('تم تفريغ قاعدة البيانات بنجاح', 'info');
+        }
+
+        // إدارة الغيابات اليومية
+        function getTeacherDailyRecord(teacherId) {
+            return absences.value.find(a => a.teacherId === teacherId && a.date === attendanceDate.value && a.session === attendanceSession.value);
+        }
+
+        function getTeacherDailyStatus(teacherId) {
+            const rec = getTeacherDailyRecord(teacherId);
+            return rec ? rec.type : 'حاضر';
+        }
+
+        function getTeacherDailyNote(teacherId) {
+            const rec = getTeacherDailyRecord(teacherId);
+            return rec ? rec.note : '';
+        }
+
+        async function setAttendanceStatus(teacherId, status) {
+            const existing = getTeacherDailyRecord(teacherId);
+            if (status === 'حاضر') {
+                if (existing) {
+                    await db.absences.delete(existing.id);
+                    showToast('تم تسجيل الحضور', 'info');
+                }
+            } else {
+                if (existing) {
+                    await db.absences.update(existing.id, { type: status });
+                } else {
+                    await db.absences.add({
+                        teacherId,
+                        date: attendanceDate.value,
+                        session: attendanceSession.value,
+                        type: status,
+                        note: ''
+                    });
+                }
+                showToast(`تم تسجيل: ${status}`);
+            }
+            absences.value = await db.absences.toArray();
+        }
+
+        async function updateAbsenceNote(teacherId, note) {
+            const existing = getTeacherDailyRecord(teacherId);
+            if (existing) {
+                await db.absences.update(existing.id, { note });
+                absences.value = await db.absences.toArray();
+                showToast('تم حفظ الملاحظة');
+            }
+        }
+
+        const dailyStats = computed(() => {
+            let present = 0, absent = 0, excused = 0, late = 0;
+            filteredTeachers.value.forEach(t => {
+                const s = getTeacherDailyStatus(t.id);
+                if (s === 'حاضر') present++;
+                else if (s === 'غائب') absent++;
+                else if (s === 'غائب بعذر') excused++;
+                else if (s === 'متأخر') late++;
+            });
+            return { present, absent, excused, late };
+        });
+
+        // سجل الغيابات المفلتر
+        const filteredAbsences = computed(() => {
+            return absences.value.filter(a => {
+                if (logFilters.value.fromDate && a.date < logFilters.value.fromDate) return false;
+                if (logFilters.value.toDate && a.date > logFilters.value.toDate) return false;
+                if (logFilters.value.type && a.type !== logFilters.value.type) return false;
+                return true;
+            }).sort((a, b) => b.date.localeCompare(a.date));
+        });
+
+        function getTeacherName(id) {
+            const t = teachers.value.find(x => x.id === id);
+            return t ? `${t.lastName} ${t.firstName}` : 'أستاذ محذوف';
+        }
+
+        function getTeacherGroup(id) {
+            const t = teachers.value.find(x => x.id === id);
+            return t ? t.group : '-';
+        }
+
+        function getTeacherSubject(id) {
+            const t = teachers.value.find(x => x.id === id);
+            return t ? t.subject : '-';
+        }
+        // صفوف تقرير الغيابات اليومية (مرتبطة بالأساتذة المفلترين والتاريخ المحدد ومرتبة أبجدياً)
+        const dailyAbsenceRows = computed(() => {
+            return absences.value
+                .filter(a => a.date === attendanceDate.value && (attendanceSession.value === 'الكل' || a.session === attendanceSession.value))
+                .map(a => {
+                    const t = teachers.value.find(x => x.id === a.teacherId);
+                    return {
+                        id: a.id,
+                        fullName: t ? `${t.lastName} ${t.firstName}` : 'أستاذ محذوف',
+                        group: t ? t.group : '-',
+                        subject: t ? t.subject : '-',
+                        school: t ? t.school : '-',
+                        type: a.type,
+                        note: a.note
+                    };
+                })
+                .filter(row => !filters.value.group || String(row.group) === String(filters.value.group))
+                .sort((a, b) => a.fullName.localeCompare(b.fullName, 'ar'));
+        });
+
+        async function deleteAbsence(id) {
+            if (!confirm('هل أنت متأكد من حذف هذا السجل؟')) return;
+            await db.absences.delete(id);
+            absences.value = await db.absences.toArray();
+            showToast('تم حذف سجل الغياب', 'info');
+        }
+
+        function viewTeacherHistory(teacher) {
+            activeTab.value = 'logs';
+            logFilters.value = { fromDate: '', toDate: '', type: '' };
+            showToast(`عرض سجل الغيابات (يمكنك البحث عن: ${teacher.lastName} ${teacher.firstName})`, 'info');
+        }
+
+        function handleExcelImport(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = async (e) => {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+                    const rows = XLSX.utils.sheet_to_json(sheet);
+                    const mapped = rows.map(r => ({
+                        lastName: String(r['اللقب'] || '').trim(),
+                        firstName: String(r['الاسم'] || '').trim(),
+                        birthDate: String(r['تاريخ الميلاد'] || '').trim(),
+                        municipality: String(r['بلدية الإقامة'] || '').trim(),
+                        level: String(r['الطور'] || '').trim(),
+                        school: String(r['مؤسسة العمل'] || '').trim(),
+                        subject: String(r['مادة التدريس'] || '').trim(),
+                        center: String(r['مركز التكوين'] || '').trim(),
+                        status: String(r['الوضعية والقبول'] || '').trim(),
+                        degree: String(r['الشهادة'] || '').trim(),
+                        phone: String(r['الهاتف'] || '').trim(),
+                        gender: String(r['الجنس'] || '').trim(),
+                        appointmentType: String(r['طريقة التعيين'] || '').trim(),
+                        group: String(r['الفوج'] || '1').trim()
+                    })).filter(r => r.lastName || r.firstName);
+
+                    if (mapped.length > 0) {
+                        await db.teachers.bulkAdd(mapped);
+                        await loadData();
+                        showToast(`تم استيراد ${mapped.length} أستاذ بنجاح`);
+                    } else {
+                        showToast('لم يتم العثور على بيانات صالحة في الملف', 'error');
+                    }
+                } catch (err) {
+                    showToast('خطأ في قراءة ملف Excel: ' + err.message, 'error');
+                }
+                event.target.value = '';
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function exportTeachersExcel() {
+            const rows = filteredTeachers.value.map((t, i) => ({
+                '#': i + 1,
+                'اللقب': t.lastName,
+                'الاسم': t.firstName,
+                'تاريخ الميلاد': t.birthDate,
+                'بلدية الإقامة': t.municipality,
+                'الطور': t.level,
+                'مؤسسة العمل': t.school,
+                'مادة التدريس': t.subject,
+                'مركز التكوين': t.center,
+                'الوضعية والقبول': t.status,
+                'الشهادة': t.degree,
+                'الهاتف': t.phone,
+                'الجنس': t.gender,
+                'طريقة التعيين': t.appointmentType,
+                'الفوج': t.group
+            }));
+            const ws = XLSX.utils.json_to_sheet(rows);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'الأساتذة');
+            XLSX.writeFile(wb, `قائمة_الأساتذة_${todayStr}.xlsx`);
+            showToast('تم تصدير قائمة الأساتذة بنجاح');
+        }
+
+        function exportAbsencesExcel() {
+            const rows = filteredAbsences.value.map((log, i) => ({
+                '#': i + 1,
+                'التاريخ': log.date,
+                'الفترة': log.session,
+                'الأستاذ المتربص': getTeacherName(log.teacherId),
+                'الفوج': getTeacherGroup(log.teacherId),
+                'المادة': getTeacherSubject(log.teacherId),
+                'الحالة': log.type,
+                'الملاحظة': log.note || ''
+            }));
+            const ws = XLSX.utils.json_to_sheet(rows);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'الغيابات');
+            XLSX.writeFile(wb, `سجل_الغيابات_${todayStr}.xlsx`);
+            showToast('تم تصدير سجل الغيابات بنجاح');
+        }
+
+        // الطباعة الرسمية
+        const printTitle = computed(() => {
+            if (printMode.value === 'sheet') return 'ورقة الحضور والغياب اليومية للأساتذة المتربصين';
+            if (printMode.value === 'daily_absences') return 'تقرير الغيابات والتأخرات اليومية';
+            if (printMode.value === 'absences') return 'سجل الغيابات والتأخرات المسجلة';
+            return 'قائمة الأساتذة المتربصين (الأساسية)';
+        });
+
+        const printSubtitle = computed(() => {
+            const parts = [];
+            if (filters.value.group) parts.push(`الفوج: ${filters.value.group}`);
+            if (filters.value.level) parts.push(`الطور: ${filters.value.level}`);
+            if (filters.value.center) parts.push(filters.value.center);
+            if (printMode.value === 'sheet' || printMode.value === 'daily_absences') parts.push(`التاريخ: ${attendanceDate.value}`);
+            return parts.length ? parts.join('  |  ') : 'القائمة الشاملة';
+        });
+
+        function triggerPrint(mode) {
+            printMode.value = mode;
+            setTimeout(() => {
+                window.print();
+            }, 150);
+        }
+
+        return {
+            teachers, absences, activeTab, tabs, toasts,
+            filters, filteredTeachers, resetFilters,
+            uniqueGroups, uniqueLevels, uniqueCenters, uniqueStatuses, uniqueAppointments, uniqueMunicipalities,
+            todayAbsencesCount, todayFormatted,
+            showModal, isEditing, form, openAddModal, openEditModal, saveTeacher, deleteTeacher, confirmClearAll,
+            attendanceDate, attendanceSession, getTeacherDailyStatus, getTeacherDailyNote, setAttendanceStatus, updateAbsenceNote, dailyStats,
+            logFilters, filteredAbsences, dailyAbsenceRows, getTeacherName, getTeacherGroup, getTeacherSubject, deleteAbsence, viewTeacherHistory,
+            handleExcelImport, exportTeachersExcel, exportAbsencesExcel,
+            printMode, printTitle, printSubtitle, triggerPrint
+        };
+    }
+}).mount('#app');
+</script>
+</body>
+</html>
